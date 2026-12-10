@@ -1,6 +1,6 @@
 ---
 title: "The Metagenome of Black Band Disease"
-author: "Your Name"
+author: "Akhila"
 date: "`r Sys.Date()`"
 output:
   html_document:
@@ -20,18 +20,46 @@ knitr::opts_hooks$set(engine = function(options) {
 options(knitr.duplicate.label = "allow")
 ```
 
+```{=html}
 <!--
 This file joins all of the step files into one web page. Knit it to make
 index.html, a single file you can open in a browser or upload. Each step file
 is knitted again as part of this page, so knit each one on its own first and
 fix any errors there.
 
-If you add a step file, add a heading and a child chunk for it below.
 -->
+```
+
+# Background
+
+Black band disease (BBD) is a coral disease. A dark microbial mat moves across a coral colony and kills the tissue under it (Sato et al. 2017). It is **polymicrobial**: no single microbe causes it, and several groups of bacteria work together in the mat.
+
+- **Cyanobacteria** (e.g. *Roseofilum*) dominate the mat. They do photosynthesis and fix CO2, which feeds the community.
+- **Sulfate reducers** (Deltaproteobacteria, mainly *Desulfovibrio*) make sulfide, which is toxic to coral tissue.
+- **Sulfide oxidisers** (Epsilonproteobacteria, mainly *Arcobacter*) use up sulfide.
+- **Other bacteria** (e.g. Bacteroidetes) break down organic matter.
+
+The earlier BBD metagenome used short Illumina reads, so some genomes were incomplete (the *Arcobacter* bin was only 27% complete). A long-read assembly could give more complete genomes and link each function to the bacterium that does it.
+
+# Results
+
+- **Assembly:** 66.7 Mbp in 7,958 contigs. N50 is 13,033 bp. The largest contig is 4.7 Mbp.
+- **Bins:** MetaBAT2 made 78 bins. 14 were more than 15% complete. Two are high quality: metabat.31 (97.8% complete, 0.7% contamination) and contig_134 (97.6%, 1.6%). The other 12 are clean but only 15 to 34% complete.
+- **GTDB-Tk:** metabat.31 is *Roseofilum reptotaenium* (Cyanobacteria). contig_134 is Bacteroidota (Cytophagales). The other bins are Campylobacterota (5, mostly Arcobacteraceae), Desulfobacterota (4, including *Maridesulfovibrio*), Bacteroidota (2) and Firmicutes_A (1).
+- **Genes (Prokka):** 16,769 genes. 4,368 (26%) have an EC number.
+- **Pathways (MinPath):** only metabat.31 has the full photosynthesis pathway (PWY-101, 4 of 4 families). The sulfite-to-sulfide pathway (PWY-5360) appears only in metabat.74 (*Halarcobacter*), with weak evidence (1 of 3 families, not kept by MinPath).
+
+# Processig Log:
+
+(My notes for each step, with main commands; full notes are in the six step files)
 
 # Assembly
 
 ```{r, child = "01_assembly.Rmd"}
+```
+
+```{bash}
+sbatch run_flye_bbd.sh # flye --nano-hq bbd_0.1.fastq.gz --threads 12 --out-dir bbd --meta
 ```
 
 # Binning
@@ -39,9 +67,18 @@ If you add a step file, add a heading and a child chunk for it below.
 ```{r, child = "02_binning.Rmd"}
 ```
 
+```{bash}
+metabat2 -i assembly_bbd_ordered.fasta -a depths_bbd.txt --cvExt -o bins_bbd/metabat --seed 5
+```
+
 # Bin quality
 
 ```{r, child = "03_bin_quality.Rmd"}
+```
+
+```{bash}
+checkm lineage_wf bins_bbd out -t 6 -x fa -f checkm_results_bbd.txt
+awk '$13>15{print $1}' checkm_results_bbd.txt > bbd_topbins.txt    # bins more than 15% complete
 ```
 
 # Taxonomy
@@ -49,12 +86,35 @@ If you add a step file, add a heading and a child chunk for it below.
 ```{r, child = "04_taxonomy.Rmd"}
 ```
 
+```{bash}
+gtdbtk classify_wf -x fa --cpus 2 --genome_dir genomes --out_dir out --skip_ani_screen
+```
+
 # Gene annotation
 
 ```{r, child = "05_gene_annotation.Rmd"}
+```
+
+```{bash}
+sbatch run_prokka.sh          # prokka --cpus 2 --outdir $bin --prefix $bin ../metabat/bins_bbd/${bin}.fa
 ```
 
 # Metabolic pathways
 
 ```{r, child = "06_metabolic_pathways.Rmd"}
 ```
+
+```{bash}
+minpath -ec $bin.ec -report $bin.ec.report -details $bin.ec.details
+grep 'PWY-101' *.ec.report; grep 'PWY-5360' *.ec.report
+```
+
+# Discussion
+
+**Assembly.** Sato et al. (2017) used short Illumina reads. Our long reads gave a 4.7 Mbp contig that is a nearly complete genome on its own (contig_134). The samples and methods differ, so this is only a rough comparison.
+
+**Matching bins.** Both studies found *Roseofilum* (ours 97.8% complete, 0.7% contamination; theirs 99.3%, 0.2%), *Arcobacter*-type bacteria (ours up to 34% complete; theirs 27%), Desulfovibrio-type sulfate reducers and Bacteroidetes. Both of our highly complete bins match one of theirs. The reverse is not true: they also had highly complete Oceanospirillales, Alphaproteobacteria and Alteromonadales bins, and we found none.
+
+**Pathways.** *Q4.1:* metabat.31 (*Roseofilum*) has all the photosynthesis genes, as the Sato model predicts. MinPath also kept metabat.53, but with only 1 of 4 families, which is weak. *Q4.2:* only metabat.74 (order Campylobacterales, family Arcobacteraceae) has the sulfite pathway, and the evidence is weak (1 of 3 families, minpath 0). The expected sulfate reducers (metabat.33, .37, .38, .63) show nothing, but they are only 15 to 28% complete, so genes may be missing.
+
+**Limits.** Only 26% of genes have an EC number, and most bins are incomplete. A missing pathway is not proof that it is absent.
