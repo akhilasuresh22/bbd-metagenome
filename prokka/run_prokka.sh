@@ -12,4 +12,3 @@ while read bin;do
 done < ../checkm/bbd_topbins.txt
 
 echo "Finished prokka in $(pwd) at $(date)"
-
